@@ -2,9 +2,9 @@
 
 Microsserviço de **Execução e Produção** do sistema da oficina mecânica (Tech Challenge SOAT, Fase 4).
 
-Responsabilidades planejadas: fila de execução da OS, atualização de status durante diagnóstico e reparo, catálogo de serviços e peças, controle de estoque e aviso de finalização ao os-service.
+Responsabilidades: catálogo de serviços e peças/insumos, controle de estoque (reserva, baixa, liberação, reposição), fila de execução da OS e acompanhamento de diagnóstico e reparo. O aviso de finalização ao os-service entra com a saga (5.5).
 
-> Status: **esqueleto** (Etapas 1 a 4). Por enquanto só expõe os endpoints de health; já tem CI/CD com deploy automático em hml e prod. O domínio entra na Etapa 5.
+> Status: domínio e API prontos (5.3). A integração por mensageria (SQS/SNS) vem na 5.5 e reaproveita os mesmos casos de uso dos endpoints internos.
 
 ## Stack
 
@@ -15,7 +15,8 @@ Responsabilidades planejadas: fila de execução da OS, atualização de status 
 | Ambiente e dependências | [uv](https://docs.astral.sh/uv/) (`uv.lock`) |
 | Tarefas | [poethepoet](https://poethepoet.natn.io/): os mesmos comandos rodam local e na CI |
 | Qualidade | ruff, pytest + pytest-cov (gate de 80%) |
-| Banco (planejado) | Amazon DynamoDB |
+| Banco | Amazon DynamoDB (single-table, on-demand) |
+| Testes do adapter | [moto](https://docs.getmoto.org/) (DynamoDB em memória) |
 
 ## Executar localmente
 
@@ -55,7 +56,8 @@ Imagem multi-stage, roda com usuário não-root (UID 10001) e tem healthcheck em
 ```
 k8s/
   base/                 Deployment, Service, HPA (comuns a todos os ambientes)
-  overlays/local/       namespace auto-shop-local, imagem execution-service:local (k3d), ingress /local/execution-service
+  overlays/local/       namespace auto-shop-local, imagem execution-service:local (k3d), ingress /local/execution-service,
+                        DynamoDB Local em memória + initContainer que cria a tabela
   overlays/hml/         namespace auto-shop-hml, ingress /hml/execution-service (imagem injetada pelo CD)
   overlays/prod/        namespace auto-shop-prod, ingress /prod/execution-service (imagem injetada pelo CD)
 ```
@@ -77,13 +79,54 @@ curl http://localhost:8080/local/execution-service/health/ready
 
 As tarefas fixam `--context k3d-auto-shop`, então nunca atingem outro cluster configurado no `kubectl`.
 
+## Modelo de dados (DynamoDB)
+
+Uma tabela por ambiente (`auto-shop-execution-<ambiente>`), chaves `PK`/`SK` e um índice `GSI1` para listagens e fila.
+
+| Entidade | PK | SK | GSI1PK / GSI1SK |
+|---|---|---|---|
+| Serviço do catálogo (com as peças necessárias embutidas) | `SERVICE#<id>` | `META` | `SERVICES` / nome |
+| Produto (peça/insumo) | `PRODUCT#<id>` | `META` | `PRODUCTS` / nome |
+| Guarda de SKU único | `SKU#<sku>` | `META` | - |
+| Reserva de estoque | `ORDER#<os>` | `RESERVATION#<produto>` | - |
+| Execução | `ORDER#<os>` | `EXECUTION` | `QUEUE` / `<prioridade>#<entrada>` (só enquanto não finalizada) |
+
+Por que DynamoDB: acesso sempre por chave (produto, OS) ou listas pequenas, sem joins; transações condicionais garantem a reserva atômica de estoque; custo zero parado (on-demand) e nenhum servidor para administrar.
+
+Estoque: o produto guarda `available_quantity` e `reserved_quantity`. Reserva, liberação e baixa são um único `TransactWriteItems` condicional (tudo ou nada; nunca fica negativo). Reservar de novo a mesma OS devolve a reserva existente. Faltando estoque, a resposta é `SHORTAGE` e nada é reservado (a saga leva a OS para "Aguardando compra").
+
+Execução: `Na fila -> Em diagnóstico -> Em reparo -> Finalizada`, com controle otimista de concorrência. Finalizar dá baixa nas peças reservadas da OS na mesma transação. A fila ordena por prioridade (`Urgente`, `Alta`, `Normal`, `Baixa`) e depois por ordem de chegada.
+
 ## Endpoints
 
-| Método | Caminho | Descrição |
-|---|---|---|
-| GET | `/health/live` | Liveness |
-| GET | `/health/ready` | Readiness |
-| GET | `/docs` | Swagger UI |
+Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-service (HS256, `iss=os-service`, `aud=gateway`). Interno: header `X-Internal-Token`.
+
+| Método | Caminho | Auth | Descrição |
+|---|---|---|---|
+| GET | `/health/live`, `/health/ready` | - | Health (não acessa o DynamoDB) |
+| GET | `/docs` | - | Swagger UI |
+| POST, GET | `/services` | admin | Cadastrar e listar serviços do catálogo |
+| GET, PUT, DELETE | `/services/{id}` | admin | Detalhar, alterar e remover serviço |
+| POST, GET | `/products` | admin | Cadastrar e listar peças/insumos |
+| GET, PUT, DELETE | `/products/{id}` | admin | Detalhar, alterar e remover (bloqueado com reserva ativa) |
+| POST | `/products/{id}/restock` | admin | Reposição de estoque |
+| GET | `/executions/queue` | admin | Fila de execução |
+| GET | `/executions/{os}` | admin | Execução da OS |
+| POST | `/executions/{os}/diagnosis`, `/repair`, `/finish` | admin | Avança a execução (finish dá baixa no estoque) |
+| POST | `/internal/quote` | interno | Cota serviços + peças com preço do catálogo |
+| POST | `/internal/reservations` | interno | Reserva estoque da OS (`RESERVED` ou `SHORTAGE`) |
+| GET, DELETE | `/internal/reservations/{os}` | interno | Consulta e libera (compensação) as reservas |
+| POST | `/internal/executions` | interno | Coloca a OS na fila (idempotente) |
+
+## Infra (Terraform)
+
+`infra/terraform` (state `execution-service/fase4/infra.tfstate`), lendo `/auto-shop/platform/node-role-name` do `k8s-infra`:
+
+- Tabelas `auto-shop-execution-hml` e `auto-shop-execution-prod` (on-demand, sem PITR).
+- Token interno por ambiente em SSM SecureString (`/auto-shop/execution-service/<ambiente>/internal-token`).
+- Policy na role do nó: DynamoDB só nas duas tabelas, leitura de `/auto-shop/execution-service/*` e do `jwt-secret` do os-service.
+
+Aplicação manual (CloudShell): `terraform -chdir=infra/terraform init && terraform -chdir=infra/terraform apply`.
 
 ## CI/CD
 

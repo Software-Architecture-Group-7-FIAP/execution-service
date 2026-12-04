@@ -5,10 +5,16 @@ resources:
   - namespace.yaml
   - ../../base
   - ingress.yaml
+# Segredos: so nomes de parametros SSM; a app le com a role da EC2 (IMDS).
+# Tabela criada pelo Terraform (infra/terraform); sem bootstrap na nuvem.
 configMapGenerator:
   - name: execution-service-config
     literals:
       - UVICORN_ROOT_PATH=/hml/execution-service
+      - EXEC_ENVIRONMENT=hml
+      - EXEC_TABLE_NAME=auto-shop-execution-hml
+      - EXEC_JWT_SECRET_PARAMETER=/auto-shop/os-service/hml/jwt-secret
+      - EXEC_INTERNAL_TOKEN_PARAMETER=/auto-shop/execution-service/hml/internal-token
     options:
       labels:
         app.kubernetes.io/name: execution-service
