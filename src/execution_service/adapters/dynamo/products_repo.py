@@ -3,6 +3,7 @@ from collections.abc import Iterable
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
+from execution_service.adapters.dynamo.outbox import outbox_put
 from execution_service.adapters.dynamo.table import (
     GSI1,
     DynamoTable,
@@ -14,6 +15,7 @@ from execution_service.adapters.dynamo.table import (
     sku_key,
     transact,
 )
+from execution_service.application.messages import Message
 from execution_service.domain.catalog import Product
 from execution_service.domain.exceptions import ConflictError, NotFoundError
 
@@ -97,7 +99,7 @@ class DynamoProductRepository:
         return from_item(response["Attributes"])
 
     def get(self, product_id: str) -> Product | None:
-        item = self._table.get_item(Key=product_key(product_id)).get("Item")
+        item = self._table.get_item(Key=product_key(product_id), ConsistentRead=True).get("Item")
         return from_item(item) if item else None
 
     def get_many(self, product_ids: Iterable[str]) -> dict[str, Product]:
@@ -130,17 +132,21 @@ class DynamoProductRepository:
                 raise ConflictError("Produto com reserva ativa não pode ser removido") from error
             raise
 
-    def restock(self, product_id: str, quantity: int) -> Product:
+    def restock(self, product_id: str, quantity: int, event: Message) -> Product:
+        update = {
+            "Key": product_key(product_id),
+            "UpdateExpression": "ADD available_quantity :q",
+            "ConditionExpression": "attribute_exists(PK)",
+            "ExpressionAttributeValues": {":q": quantity},
+        }
         try:
-            response = self._table.update_item(
-                Key=product_key(product_id),
-                UpdateExpression="ADD available_quantity :q",
-                ConditionExpression="attribute_exists(PK)",
-                ExpressionAttributeValues={":q": quantity},
-                ReturnValues="ALL_NEW",
-            )
+            transact(self._table, [{"Update": update}, outbox_put(event)])
         except ClientError as error:
             if is_condition_failure(error):
                 raise NotFoundError("Produto não encontrado") from error
             raise
-        return from_item(response["Attributes"])
+        # A transacao nao devolve o item atualizado.
+        product = self.get(product_id)
+        if product is None:
+            raise NotFoundError("Produto não encontrado")
+        return product

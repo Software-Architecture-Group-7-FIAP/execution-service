@@ -26,15 +26,27 @@ class Execution:
     diagnosis_started_at: datetime | None = None
     repair_started_at: datetime | None = None
     finished_at: datetime | None = None
+    saga_id: str | None = None
 
     @classmethod
-    def enqueue(cls, service_order_id: int, priority: Priority, now: datetime) -> "Execution":
+    def enqueue(
+        cls, service_order_id: int, priority: Priority, now: datetime, saga_id: str | None = None
+    ) -> "Execution":
         positive_int(service_order_id, "OS inválida")
-        return cls(service_order_id=service_order_id, priority=Priority(priority), queued_at=now)
+        return cls(
+            service_order_id=service_order_id,
+            priority=Priority(priority),
+            queued_at=now,
+            saga_id=saga_id,
+        )
 
     @property
     def in_queue(self) -> bool:
-        return self.status != S.FINISHED
+        return self.status not in {S.FINISHED, S.CANCELLED}
+
+    @property
+    def is_cancelled(self) -> bool:
+        return self.status == S.CANCELLED
 
     @property
     def queue_rank(self) -> int:
@@ -55,3 +67,9 @@ class Execution:
 
     def finish(self, now: datetime) -> "Execution":
         return self._advance(S.FINISHED, finished_at=now)
+
+    def cancel(self) -> "Execution":
+        """Compensacao da saga: so antes de a oficina comecar."""
+        if self.status != S.QUEUED:
+            raise ValidationError(f"Execução em '{self.status.value}' não pode ser cancelada")
+        return replace(self, status=S.CANCELLED)

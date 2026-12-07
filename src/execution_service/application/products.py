@@ -1,14 +1,17 @@
 from decimal import Decimal
 
-from execution_service.application.ports import ProductRepository
+from execution_service.application.messages import Message
+from execution_service.application.ports import Clock, Notify, ProductRepository
 from execution_service.domain.catalog import Product
 from execution_service.domain.exceptions import NotFoundError
 from execution_service.domain.validators import positive_int
 
 
 class ProductService:
-    def __init__(self, products: ProductRepository) -> None:
+    def __init__(self, products: ProductRepository, clock: Clock, notify: Notify) -> None:
         self._products = products
+        self._clock = clock
+        self._notify = notify
 
     def create(
         self,
@@ -47,5 +50,10 @@ class ProductService:
         self._products.delete(self.get(product_id))
 
     def restock(self, product_id: str, quantity: int) -> Product:
-        """Reposicao (entrada de estoque). Libera OS em "Aguardando compra" via saga (5.5)."""
-        return self._products.restock(product_id, positive_int(quantity, "Quantidade inválida"))
+        """Reposicao (entrada de estoque). O evento faz a saga tentar de novo a reserva das OS em
+        "Aguardando compra"."""
+        amount = positive_int(quantity, "Quantidade inválida")
+        event = Message.event("StockReplenished", self._clock(), product_id=product_id)
+        product = self._products.restock(product_id, amount, event)
+        self._notify()
+        return product

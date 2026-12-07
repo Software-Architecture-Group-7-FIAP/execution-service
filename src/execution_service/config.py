@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     internal_token: SecretStr | None = None
     internal_token_parameter: str | None = None
 
+    # Fila de comandos da saga e topico de eventos. Sem fila, os consumidores nao sobem.
+    queue_name: str | None = None
+    events_topic_arn: str | None = None
+    events_topic_arn_parameter: str | None = None
+
 
 @lru_cache
 def _ssm_value(name: str, region: str) -> str:

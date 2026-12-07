@@ -23,6 +23,7 @@ class ExecutionStatus(StrEnum):
     IN_DIAGNOSIS = "Em diagnóstico"
     IN_REPAIR = "Em reparo"
     FINISHED = "Finalizada"
+    CANCELLED = "Cancelada"
 
 
 class ReservationStatus(StrEnum):

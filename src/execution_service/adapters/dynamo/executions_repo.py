@@ -4,7 +4,12 @@ from datetime import datetime
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
 
-from execution_service.adapters.dynamo.inventory_repo import consume_operations
+from execution_service.adapters.dynamo.inventory_repo import (
+    Operation,
+    consume_operations,
+    release_operations,
+)
+from execution_service.adapters.dynamo.outbox import outbox_put
 from execution_service.adapters.dynamo.table import (
     GSI1,
     DynamoTable,
@@ -16,6 +21,7 @@ from execution_service.adapters.dynamo.table import (
     to_iso,
     transact,
 )
+from execution_service.application.messages import Message
 from execution_service.domain.enums import ExecutionStatus, Priority
 from execution_service.domain.exceptions import ConflictError
 from execution_service.domain.execution import Execution
@@ -43,6 +49,7 @@ def _to_item(execution: Execution) -> dict[str, object]:
         "diagnosis_started_at": to_iso(execution.diagnosis_started_at),
         "repair_started_at": to_iso(execution.repair_started_at),
         "finished_at": to_iso(execution.finished_at),
+        "saga_id": execution.saga_id,
     }
 
 
@@ -55,6 +62,7 @@ def _from_item(item: Item) -> Execution:
         diagnosis_started_at=from_iso(item.get("diagnosis_started_at")),
         repair_started_at=from_iso(item.get("repair_started_at")),
         finished_at=from_iso(item.get("finished_at")),
+        saga_id=item.get("saga_id"),
     )
 
 
@@ -74,7 +82,10 @@ class DynamoExecutionRepository:
     def add(self, execution: Execution) -> bool:
         try:
             self._table.put_item(
-                Item=_to_item(execution), ConditionExpression="attribute_not_exists(PK)"
+                Item=_to_item(execution),
+                ConditionExpression="attribute_not_exists(PK) OR #s = :cancelled",
+                ExpressionAttributeNames={"#s": "status"},
+                ExpressionAttributeValues={":cancelled": ExecutionStatus.CANCELLED.value},
             )
         except ClientError as error:
             if is_condition_failure(error):
@@ -83,25 +94,41 @@ class DynamoExecutionRepository:
         return True
 
     def get(self, service_order_id: int) -> Execution | None:
-        item = self._table.get_item(Key=execution_key(service_order_id)).get("Item")
+        response = self._table.get_item(Key=execution_key(service_order_id), ConsistentRead=True)
+        item = response.get("Item")
         return _from_item(item) if item else None
 
-    def save(self, execution: Execution, expected: ExecutionStatus) -> None:
-        try:
-            self._table.put_item(**_conditional_put(execution, expected))
-        except ClientError as error:
-            if is_condition_failure(error):
-                raise ConflictError("Execução alterada por outra operação") from error
-            raise
+    def save(
+        self, execution: Execution, expected: ExecutionStatus, event: Message | None = None
+    ) -> None:
+        self._write(execution, expected, [], event)
+
+    def cancel(self, execution: Execution, released: Sequence[Reservation]) -> None:
+        self._write(execution, ExecutionStatus.QUEUED, release_operations(released), None)
 
     def finish(
-        self, execution: Execution, expected: ExecutionStatus, consumed: Sequence[Reservation]
+        self,
+        execution: Execution,
+        expected: ExecutionStatus,
+        consumed: Sequence[Reservation],
+        event: Message | None = None,
     ) -> None:
+        self._write(execution, expected, consume_operations(consumed), event)
+
+    def _write(
+        self,
+        execution: Execution,
+        expected: ExecutionStatus,
+        stock: list[Operation],
+        event: Message | None,
+    ) -> None:
+        operations = [
+            {"Put": _conditional_put(execution, expected)},
+            *stock,
+            *([outbox_put(event)] if event else []),
+        ]
         try:
-            transact(
-                self._table,
-                [{"Put": _conditional_put(execution, expected)}, *consume_operations(consumed)],
-            )
+            transact(self._table, operations)
         except ClientError as error:
             if is_condition_failure(error):
                 raise ConflictError("Execução ou reservas alteradas; tente novamente") from error

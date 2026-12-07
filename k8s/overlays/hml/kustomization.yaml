@@ -15,6 +15,8 @@ configMapGenerator:
       - EXEC_TABLE_NAME=auto-shop-execution-hml
       - EXEC_JWT_SECRET_PARAMETER=/auto-shop/os-service/hml/jwt-secret
       - EXEC_INTERNAL_TOKEN_PARAMETER=/auto-shop/execution-service/hml/internal-token
+      - EXEC_QUEUE_NAME=auto-shop-execution-hml.fifo
+      - EXEC_EVENTS_TOPIC_ARN_PARAMETER=/auto-shop/os-service/hml/events-topic-arn
     options:
       labels:
         app.kubernetes.io/name: execution-service
