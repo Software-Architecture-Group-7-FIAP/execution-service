@@ -1,8 +1,10 @@
 """Health sem tocar o DynamoDB: probe frequente nao gera custo nem depende da AWS."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-router = APIRouter(prefix="/health", tags=["health"])
+from execution_service import telemetry
+
+router = APIRouter(prefix="/health", tags=["health"], dependencies=[Depends(telemetry.ignore)])
 
 
 @router.get("/live")
