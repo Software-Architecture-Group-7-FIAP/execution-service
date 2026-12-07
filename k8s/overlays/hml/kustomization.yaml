@@ -12,6 +12,8 @@ configMapGenerator:
     literals:
       - UVICORN_ROOT_PATH=/hml/execution-service
       - EXEC_ENVIRONMENT=hml
+      - NEW_RELIC_APP_NAME=execution-service-hml
+      - NEW_RELIC_LICENSE_KEY_PARAMETER=/auto-shop/platform/new-relic-license-key
       - EXEC_TABLE_NAME=auto-shop-execution-hml
       - EXEC_JWT_SECRET_PARAMETER=/auto-shop/os-service/hml/jwt-secret
       - EXEC_INTERNAL_TOKEN_PARAMETER=/auto-shop/execution-service/hml/internal-token

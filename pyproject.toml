@@ -12,6 +12,7 @@ dependencies = [
     "boto3>=1.44.19",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
+    "newrelic>=14.4.0",
 ]
 
 [dependency-groups]
@@ -29,6 +30,10 @@ dev = [
 [build-system]
 requires = ["uv_build>=0.9,<0.14"]
 build-backend = "uv_build"
+
+# Windows nao tem wheel para o Python 3.12: compila sem a extensao C, que e opcional.
+[tool.uv.extra-build-variables]
+newrelic = { NEW_RELIC_EXTENSIONS = "off" }
 
 [tool.poe.tasks]
 lint = "ruff check ."

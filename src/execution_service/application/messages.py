@@ -18,6 +18,8 @@ class Message(BaseModel):
     service_order_id: int | None = None
     occurred_at: datetime
     data: dict[str, Any] = {}
+    # Cabecalhos W3C do trace de quem gerou a mensagem.
+    trace: dict[str, str] = {}
 
     @classmethod
     def event(
