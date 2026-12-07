@@ -1,6 +1,7 @@
 """SQS/SNS FIFO (moto): consumo, outbox e queda entre gravar e publicar."""
 
 import json
+import time
 from datetime import UTC, datetime
 from threading import Event
 from typing import Any
@@ -164,7 +165,31 @@ def test_loop_survives_errors() -> None:
     assert len(calls) == 2
 
 
-def test_app_consumes_in_background(broker: Broker, table: object) -> None:
+def test_shutdown_waits_for_the_consumer(table: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    finished = []
+
+    def slow(name: str, step: object, stop: Event) -> None:
+        stop.wait()
+        time.sleep(0.2)
+        finished.append(name)
+
+    monkeypatch.setattr("execution_service.runtime.run_forever", slow)
+    with TestClient(
+        create_app(Settings(table_name=TABLE, queue_name="commands.fifo"), table=table)
+    ):
+        assert finished == []
+
+    assert "consumidor" in finished
+
+
+def test_app_consumes_in_background(
+    broker: Broker,
+    table: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "execution_service.main.SHUTDOWN_SECONDS", 0
+    )  # o long poll do moto dura 20 s
     settings = Settings(table_name=TABLE, queue_name="commands.fifo", events_topic_arn=broker.topic)
     broker.send(_command("CancelExecution"))
 
