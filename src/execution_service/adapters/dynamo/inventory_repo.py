@@ -70,6 +70,18 @@ def consume_operations(reservations: Sequence[Reservation]) -> list[Operation]:
     ]
 
 
+def release_operations(reservations: Sequence[Reservation]) -> list[Operation]:
+    """Compensacao: a peca volta de reservada para disponivel."""
+    return [
+        op
+        for r in reservations
+        for op in (
+            _set_status(r, ReservationStatus.RELEASED),
+            _move_stock(r.product_id, r.quantity, -r.quantity),
+        )
+    ]
+
+
 class DynamoInventoryRepository:
     def __init__(self, table: DynamoTable) -> None:
         self._table = table
@@ -79,6 +91,8 @@ class DynamoInventoryRepository:
             self._table,
             KeyConditionExpression=Key("PK").eq(order_pk(service_order_id))
             & Key("SK").begins_with("RESERVATION#"),
+            # O cancelamento da saga pode chegar milissegundos depois da reserva.
+            ConsistentRead=True,
         )
         return [_from_item(item) for item in items]
 
@@ -121,16 +135,8 @@ class DynamoInventoryRepository:
         return True
 
     def release(self, service_order_id: int, reservations: Sequence[Reservation]) -> None:
-        operations = [
-            op
-            for r in reservations
-            for op in (
-                _set_status(r, ReservationStatus.RELEASED),
-                _move_stock(r.product_id, r.quantity, -r.quantity),
-            )
-        ]
         try:
-            transact(self._table, operations)
+            transact(self._table, release_operations(reservations))
         except ClientError as error:
             if is_condition_failure(error):
                 raise ConflictError(

@@ -13,6 +13,11 @@ configMapGenerator:
       - EXEC_ENVIRONMENT=local
       - EXEC_TABLE_NAME=auto-shop-execution-local
       - EXEC_DYNAMODB_ENDPOINT_URL=http://execution-dynamodb:8000
+      # SQS/SNS emulados (moto) pelo overlay local do os-service.
+      - AWS_ENDPOINT_URL_SQS=http://aws-local:5000
+      - AWS_ENDPOINT_URL_SNS=http://aws-local:5000
+      - EXEC_QUEUE_NAME=auto-shop-execution-local.fifo
+      - EXEC_EVENTS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:auto-shop-events-local.fifo
     options:
       labels:
         app.kubernetes.io/name: execution-service

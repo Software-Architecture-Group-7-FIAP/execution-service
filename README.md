@@ -2,9 +2,7 @@
 
 Microsserviço de **Execução e Produção** do sistema da oficina mecânica (Tech Challenge SOAT, Fase 4).
 
-Responsabilidades: catálogo de serviços e peças/insumos, controle de estoque (reserva, baixa, liberação, reposição), fila de execução da OS e acompanhamento de diagnóstico e reparo. O aviso de finalização ao os-service entra com a saga (5.5).
-
-> Status: domínio e API prontos (5.3). A integração por mensageria (SQS/SNS) vem na 5.5 e reaproveita os mesmos casos de uso dos endpoints internos.
+Responsabilidades: catálogo de serviços e peças/insumos, controle de estoque (reserva, baixa, liberação, reposição), fila de execução da OS e acompanhamento de diagnóstico e reparo. Participa da saga orquestrada pelo os-service e avisa o início e o fim da execução.
 
 ## Stack
 
@@ -89,13 +87,34 @@ Uma tabela por ambiente (`auto-shop-execution-<ambiente>`), chaves `PK`/`SK` e u
 | Produto (peça/insumo) | `PRODUCT#<id>` | `META` | `PRODUCTS` / nome |
 | Guarda de SKU único | `SKU#<sku>` | `META` | - |
 | Reserva de estoque | `ORDER#<os>` | `RESERVATION#<produto>` | - |
-| Execução | `ORDER#<os>` | `EXECUTION` | `QUEUE` / `<prioridade>#<entrada>` (só enquanto não finalizada) |
+| Execução | `ORDER#<os>` | `EXECUTION` | `QUEUE` / `<prioridade>#<entrada>` (só enquanto não finalizada nem cancelada) |
+| Outbox de eventos | `OUTBOX` | `<ocorrido em>#<id>` | - |
 
 Por que DynamoDB: acesso sempre por chave (produto, OS) ou listas pequenas, sem joins; transações condicionais garantem a reserva atômica de estoque; custo zero parado (on-demand) e nenhum servidor para administrar.
 
 Estoque: o produto guarda `available_quantity` e `reserved_quantity`. Reserva, liberação e baixa são um único `TransactWriteItems` condicional (tudo ou nada; nunca fica negativo). Reservar de novo a mesma OS devolve a reserva existente. Faltando estoque, a resposta é `SHORTAGE` e nada é reservado (a saga leva a OS para "Aguardando compra").
 
 Execução: `Na fila -> Em diagnóstico -> Em reparo -> Finalizada`, com controle otimista de concorrência. Finalizar dá baixa nas peças reservadas da OS na mesma transação. A fila ordena por prioridade (`Urgente`, `Alta`, `Normal`, `Baixa`) e depois por ordem de chegada.
+
+## Mensageria (saga)
+
+O os-service é o orquestrador (ADR no README dele). Este serviço consome comandos da fila `auto-shop-execution-<ambiente>.fifo` e publica eventos no tópico `auto-shop-events-<ambiente>.fifo`.
+
+| Comando recebido | Efeito | Resposta |
+|---|---|---|
+| `ReserveStock` | Reserva tudo ou nada | `StockReserved` ou `StockShortage` |
+| `EnqueueExecution` | Coloca a OS na fila | - |
+| `CancelExecution` (compensação) | Tira da fila e libera o estoque na mesma transação | `ExecutionCancelled`, ou `ExecutionCancelRejected` se a oficina já começou |
+
+| Evento por ação do admin | Quando |
+|---|---|
+| `ExecutionStarted` | A execução sai de `Na fila` |
+| `ExecutionFinished` | Execução finalizada |
+| `StockReplenished` | Reposição de estoque (a saga tenta de novo as OS em "Aguardando compra") |
+
+- Ordem por OS (FIFO, grupo = id da OS). Comandos são idempotentes; falha repete 5 vezes e vai para a DLQ.
+- A resposta é publicada antes de apagar o comando. Eventos de ações do admin são gravados no outbox na mesma transação e publicados em seguida; uma varredura a cada 30 s cobre a queda do pod.
+- O consumidor roda numa thread do processo da API, para economizar pods no nó único.
 
 ## Endpoints
 
@@ -123,8 +142,9 @@ Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-servi
 `infra/terraform` (state `execution-service/fase4/infra.tfstate`), lendo `/auto-shop/platform/node-role-name` do `k8s-infra`:
 
 - Tabelas `auto-shop-execution-hml` e `auto-shop-execution-prod` (on-demand, sem PITR).
+- Fila de comandos e DLQ por ambiente (FIFO, retenção de 14 dias, criptografia SSE-SQS).
 - Token interno por ambiente em SSM SecureString (`/auto-shop/execution-service/<ambiente>/internal-token`).
-- Policy na role do nó: DynamoDB só nas duas tabelas, leitura de `/auto-shop/execution-service/*` e do `jwt-secret` do os-service.
+- Policy na role do nó: DynamoDB só nas duas tabelas, leitura de `/auto-shop/execution-service/*` e do `jwt-secret` e `events-topic-arn` do os-service, consumo da própria fila e publicação no tópico.
 
 Aplicação manual (CloudShell): `terraform -chdir=infra/terraform init && terraform -chdir=infra/terraform apply`.
 

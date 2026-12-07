@@ -6,8 +6,6 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from execution_service.adapters.dynamo.executions_repo import DynamoExecutionRepository
-from execution_service.adapters.dynamo.inventory_repo import DynamoInventoryRepository
 from execution_service.adapters.dynamo.products_repo import DynamoProductRepository
 from execution_service.adapters.dynamo.services_repo import DynamoServiceRepository
 from execution_service.adapters.security import verify_admin_token
@@ -50,7 +48,9 @@ def get_catalog(request: Request) -> CatalogAppService:
 
 
 def get_products(request: Request) -> ProductService:
-    return ProductService(DynamoProductRepository(_runtime(request).table))
+    runtime = _runtime(request)
+    products = DynamoProductRepository(runtime.table)
+    return ProductService(products, runtime.clock, runtime.outbox_signal.set)
 
 
 def get_quotes(request: Request) -> QuoteService:
@@ -59,17 +59,11 @@ def get_quotes(request: Request) -> QuoteService:
 
 
 def get_inventory(request: Request) -> InventoryService:
-    table = _runtime(request).table
-    return InventoryService(DynamoProductRepository(table), DynamoInventoryRepository(table))
+    return _runtime(request).inventory
 
 
 def get_executions(request: Request) -> ExecutionService:
-    runtime = _runtime(request)
-    return ExecutionService(
-        DynamoExecutionRepository(runtime.table),
-        DynamoInventoryRepository(runtime.table),
-        runtime.clock,
-    )
+    return _runtime(request).executions
 
 
 Catalog = Annotated[CatalogAppService, Depends(get_catalog)]

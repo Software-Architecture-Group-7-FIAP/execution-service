@@ -57,6 +57,18 @@ def test_quote_requires_items_and_known_ids(client: TestClient, internal: dict[s
     assert unknown_product.status_code == 404
 
 
+def test_quote_limits_distinct_parts(
+    client: TestClient, auth: dict[str, str], internal: dict[str, str]
+) -> None:
+    products = [create_product(client, auth, f"part-{n}") for n in range(50)]
+    lines = [{"product_id": product["id"], "quantity": 1} for product in products]
+
+    over = client.post("/internal/quote", json={"products": lines}, headers=internal)
+    limit = client.post("/internal/quote", json={"products": lines[1:]}, headers=internal)
+
+    assert (over.status_code, limit.status_code) == (422, 200)
+
+
 def _reserve(client: TestClient, internal: dict[str, str], order_id: int, items: list) -> dict:
     response = client.post(
         "/internal/reservations",

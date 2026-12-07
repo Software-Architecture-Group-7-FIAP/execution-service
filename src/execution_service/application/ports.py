@@ -4,12 +4,15 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime
 from typing import Protocol
 
+from execution_service.application.messages import Message
 from execution_service.domain.catalog import CatalogService, Product, ProductLine
 from execution_service.domain.enums import ExecutionStatus
 from execution_service.domain.execution import Execution
 from execution_service.domain.inventory import Reservation
 
 Clock = Callable[[], datetime]
+# Avisa o relay de que ha evento novo no outbox.
+Notify = Callable[[], None]
 
 
 class ServiceRepository(Protocol):
@@ -27,7 +30,7 @@ class ProductRepository(Protocol):
     def get_many(self, product_ids: Iterable[str]) -> dict[str, Product]: ...
     def list(self) -> list[Product]: ...
     def delete(self, product: Product) -> None: ...
-    def restock(self, product_id: str, quantity: int) -> Product: ...
+    def restock(self, product_id: str, quantity: int, event: Message) -> Product: ...
 
 
 class InventoryRepository(Protocol):
@@ -42,14 +45,26 @@ class InventoryRepository(Protocol):
 
 class ExecutionRepository(Protocol):
     def add(self, execution: Execution) -> bool:
-        """False se a OS ja esta na fila (enfileirar e idempotente)."""
+        """False se a OS ja tem execucao nao cancelada."""
         ...
 
     def get(self, service_order_id: int) -> Execution | None: ...
-    def save(self, execution: Execution, expected: ExecutionStatus) -> None: ...
+    def save(
+        self, execution: Execution, expected: ExecutionStatus, event: Message | None = None
+    ) -> None:
+        """Grava o evento no outbox na mesma transacao."""
+        ...
+
+    def cancel(self, execution: Execution, released: Sequence[Reservation]) -> None:
+        """Cancela a execucao na fila e libera as reservas na mesma transacao."""
+        ...
 
     def finish(
-        self, execution: Execution, expected: ExecutionStatus, consumed: Sequence[Reservation]
+        self,
+        execution: Execution,
+        expected: ExecutionStatus,
+        consumed: Sequence[Reservation],
+        event: Message | None = None,
     ) -> None:
         """Finaliza e da baixa nas reservas ativas na mesma transacao."""
         ...

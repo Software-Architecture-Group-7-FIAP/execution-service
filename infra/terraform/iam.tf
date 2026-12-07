@@ -36,6 +36,30 @@ data "aws_iam_policy_document" "execution_service" {
       for env in var.environments : "${local.ssm_arn}/auto-shop/os-service/${env}/jwt-secret"
     ]
   }
+
+  # Saga: consome os proprios comandos e publica no topico do os-service.
+  statement {
+    sid       = "OwnQueue"
+    actions   = ["sqs:GetQueueUrl", "sqs:ReceiveMessage", "sqs:DeleteMessage"]
+    resources = [for queue in aws_sqs_queue.commands : queue.arn]
+  }
+
+  statement {
+    sid     = "PublishEvents"
+    actions = ["sns:Publish"]
+    resources = [
+      for env in var.environments :
+      "arn:aws:sns:${var.region}:${data.aws_caller_identity.current.account_id}:auto-shop-events-${env}.fifo"
+    ]
+  }
+
+  statement {
+    sid     = "EventsTopicArn"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      for env in var.environments : "${local.ssm_arn}/auto-shop/os-service/${env}/events-topic-arn"
+    ]
+  }
 }
 
 resource "aws_iam_role_policy" "execution_service" {

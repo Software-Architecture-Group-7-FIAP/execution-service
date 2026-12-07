@@ -1,4 +1,7 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from importlib.metadata import version
+from threading import Event
 
 from fastapi import FastAPI
 
@@ -10,12 +13,24 @@ from execution_service.config import Settings, get_settings
 from execution_service.runtime import Runtime, utc_now
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    runtime: Runtime = app.state.runtime
+    stop = Event()
+    if runtime.settings.queue_name:
+        runtime.start_messaging(stop)
+    yield
+    stop.set()
+
+
 def create_app(
     settings: Settings | None = None,
     table: DynamoTable | None = None,
     clock: Clock = utc_now,
 ) -> FastAPI:
-    app = FastAPI(title="execution-service", version=version("execution-service"))
+    app = FastAPI(
+        title="execution-service", version=version("execution-service"), lifespan=_lifespan
+    )
     app.state.runtime = Runtime(settings or get_settings(), table, clock)
     register_error_handlers(app)
     for router in (health, services, products, executions, internal):

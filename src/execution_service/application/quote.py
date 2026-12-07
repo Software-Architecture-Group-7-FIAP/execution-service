@@ -9,6 +9,9 @@ from execution_service.application.ports import ProductRepository, ServiceReposi
 from execution_service.domain.catalog import CatalogService, ProductLine, aggregate
 from execution_service.domain.exceptions import NotFoundError, ValidationError
 
+# Finalizar usa 2 operacoes por peca + execucao + outbox; a transacao do DynamoDB aceita 100.
+MAX_PARTS = 49
+
 
 @dataclass(frozen=True)
 class QuoteLine:
@@ -51,6 +54,8 @@ class QuoteService:
         )
         if not services and not parts:
             raise ValidationError("Informe ao menos um serviço ou produto")
+        if len(parts) > MAX_PARTS:
+            raise ValidationError(f"Máximo de {MAX_PARTS} peças diferentes por orçamento")
         products = require_products(self._products, (line.product_id for line in parts))
         lines = (
             *(QuoteLine("service", s.id, s.name, 1, s.base_price) for s in services),
