@@ -23,13 +23,22 @@ class InventoryService:
     def _active(self, service_order_id: int) -> tuple[Reservation, ...]:
         return tuple(r for r in self.reservations(service_order_id) if r.is_active)
 
+    @staticmethod
+    def _existing(
+        active: tuple[Reservation, ...], requirements: Sequence[ProductLine]
+    ) -> ReservationResult:
+        reserved = {(r.product_id, r.quantity) for r in active}
+        if reserved != {(line.product_id, line.quantity) for line in requirements}:
+            raise ConflictError("OS já tem reserva ativa com outros itens")
+        return ReservationResult(reservations=active)
+
     def reserve(self, service_order_id: int, items: Sequence[ProductLine]) -> ReservationResult:
         requirements = aggregate(items)
         if not requirements:
             raise ValidationError("Informe ao menos um item para reservar")
         active = self._active(service_order_id)
         if active:
-            return ReservationResult(reservations=active)
+            return self._existing(active, requirements)
 
         ids = [line.product_id for line in requirements]
         shortages = shortages_for(requirements, require_products(self._products, ids))
@@ -46,7 +55,7 @@ class InventoryService:
         # Transacao cancelada: outra reserva concorrente venceu. Reavalia o estado atual.
         active = self._active(service_order_id)
         if active:
-            return ReservationResult(reservations=active)
+            return self._existing(active, requirements)
         shortages = shortages_for(requirements, self._products.get_many(ids))
         if shortages:
             return ReservationResult(shortages=shortages)

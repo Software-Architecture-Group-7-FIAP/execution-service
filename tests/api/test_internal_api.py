@@ -98,6 +98,8 @@ def test_reserve_moves_stock_and_is_idempotent(
         {"service_order_id": 7, "product_id": oil["id"], "quantity": 4, "status": "ACTIVE"}
     ]
     assert second == first
+    other = {"service_order_id": 7, "items": [{"product_id": oil["id"], "quantity": 1}]}
+    assert client.post("/internal/reservations", json=other, headers=internal).status_code == 409
     assert _stock(client, auth, oil["id"]) == (6, 4)
     listed = client.get("/internal/reservations/7", headers=internal).json()
     assert listed == first["reservations"]
