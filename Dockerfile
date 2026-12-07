@@ -23,5 +23,4 @@ USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
-# Sem access log: o caminho publico do orcamento tem um token.
-CMD ["python", "-m", "execution_service.server", "uvicorn", "--factory", "execution_service.server:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+CMD ["python", "-m", "execution_service.server"]
