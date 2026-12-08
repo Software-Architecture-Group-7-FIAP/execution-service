@@ -5,14 +5,68 @@ resources:
   - namespace.yaml
   - ../../base
   - ingress.yaml
+  - dynamodb-local.yaml
 configMapGenerator:
   - name: execution-service-config
     literals:
       - UVICORN_ROOT_PATH=/local/execution-service
+      - EXEC_ENVIRONMENT=local
+      - EXEC_TABLE_NAME=auto-shop-execution-local
+      - EXEC_DYNAMODB_ENDPOINT_URL=http://execution-dynamodb:8000
+      # SQS/SNS emulados (moto) pelo overlay local do os-service.
+      - AWS_ENDPOINT_URL_SQS=http://aws-local:5000
+      - AWS_ENDPOINT_URL_SNS=http://aws-local:5000
+      - EXEC_QUEUE_NAME=auto-shop-execution-local.fifo
+      - EXEC_EVENTS_TOPIC_ARN=arn:aws:sns:us-east-1:123456789012:auto-shop-events-local.fifo
     options:
       labels:
         app.kubernetes.io/name: execution-service
         app.kubernetes.io/part-of: auto-shop
+# Valores descartaveis, so do cluster local (k3d): nao protegem nada real.
+# EXEC_JWT_SECRET igual ao do os-service local, para o token do login local valer aqui.
+# Na nuvem tudo vem do SSM (overlays hml/prod).
+secretGenerator:
+  - name: execution-local
+    envs:
+      - local.env
+    options:
+      labels:
+        app.kubernetes.io/name: execution-service
+        app.kubernetes.io/part-of: auto-shop
+patches:
+  - target:
+      kind: Deployment
+      name: execution-service
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/envFrom/-
+        value:
+          secretRef:
+            name: execution-local
+      # So no local: cria a tabela no DynamoDB Local (na nuvem ela vem do Terraform).
+      - op: add
+        path: /spec/template/spec/initContainers
+        value:
+          - name: bootstrap
+            image: execution-service
+            command: ["python", "-m", "execution_service.bootstrap"]
+            envFrom:
+              - configMapRef:
+                  name: execution-service-config
+              - secretRef:
+                  name: execution-local
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 250m
+                memory: 128Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
 images:
   - name: execution-service
     newName: execution-service
