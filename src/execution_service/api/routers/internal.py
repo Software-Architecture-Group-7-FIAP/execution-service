@@ -1,6 +1,7 @@
-"""API interna (os-service e saga). Protegida por token compartilhado em header.
+"""API interna. Protegida por token compartilhado em header.
 
-Os mesmos casos de uso serao chamados pelos consumidores SQS na 5.5; por isso sao idempotentes.
+O os-service so chama /quote. As outras rotas sao para operacao e testes: usam os mesmos casos de
+uso dos comandos da fila (application/commands.py), mas a saga nao fica sabendo.
 """
 
 from fastapi import APIRouter, Depends

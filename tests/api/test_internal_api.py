@@ -8,6 +8,17 @@ def test_internal_routes_require_token(client: TestClient) -> None:
     assert client.post("/internal/reservations", json=body).status_code == 401
     wrong = {"X-Internal-Token": "wrong"}
     assert client.post("/internal/reservations", json=body, headers=wrong).status_code == 401
+    accented = {"X-Internal-Token": "é".encode()}
+    assert client.post("/internal/reservations", json=body, headers=accented).status_code == 401
+
+
+def test_reservation_is_refused_when_it_could_not_be_finished(
+    client: TestClient, internal: dict[str, str]
+) -> None:
+    """Finalizar 50 pecas passaria do limite de 100 operacoes do DynamoDB."""
+    items = [{"product_id": str(number), "quantity": 1} for number in range(50)]
+    body = {"service_order_id": 1, "items": items}
+    assert client.post("/internal/reservations", json=body, headers=internal).status_code == 422
 
 
 def test_quote_prices_services_and_parts(

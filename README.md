@@ -195,6 +195,16 @@ Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-servi
 
 Aplicação pela pipeline: o merge em `develop` que muda o Terraform roda o `plan`, espera aprovação no environment `infra` e aplica exatamente aquele plano.
 
+## Decisões e riscos aceitos
+
+- **IAM por nó, não por pod.** No k3s todos os pods usam a role da EC2, então um pod de hml consegue ler os segredos de prod e os dos outros serviços. Nomes e valores são separados por ambiente, mas o acesso não. Aceito porque é um nó único, de estudo, sem dados reais; o isolamento por serviço está no backlog.
+- **`/internal` e `/docs` respondem no IP público.** O API Gateway não expõe `/internal`, mas a porta 80 da EC2 é aberta, porque o gateway chega por ela. O que protege `/internal` é o `X-Internal-Token` (aleatório, um por serviço e ambiente). Esse trecho é HTTP: o certificado fica na borda.
+- **JWT do funcionário em HS256, com segredo compartilhado pelos 3 serviços.** O authorizer do API Gateway só aceita RSA, então cada serviço valida o token. O token do cliente é RS256, emitido pela `lambda-auth`.
+- **Rotas `/internal/reservations` e `/internal/executions`:** para operação e testes. O os-service só chama `/internal/quote`; o resto da saga vem pela fila. Usar essas rotas numa OS com saga ativa deixa a saga desatualizada.
+- **Máximo de 49 peças diferentes por OS:** finalizar usa 2 operações por peça, e a transação do DynamoDB aceita 100.
+- **Tabelas sem PITR e sem proteção contra exclusão**, inclusive em prod: ambiente de estudo, sem dados reais.
+- **Primeira criação:** o deploy depende do que o Terraform cria. Num PR que muda os dois, o `apply` espera aprovação e o deploy não espera por ele: aplique antes, ou rode o deploy de novo.
+
 ## Observabilidade
 
 New Relic em hml e prod (`newrelic.ini`); no k3d o agente não sobe. `python -m execution_service.server` lê a license key no SSM e inicia o uvicorn com o agente. Sem a chave, o serviço sobe normalmente.

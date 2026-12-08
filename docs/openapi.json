@@ -1451,7 +1451,7 @@
               "type": "string"
             },
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 49,
             "title": "Service Ids",
             "default": []
           },
@@ -1460,7 +1460,7 @@
               "$ref": "#/components/schemas/ProductLineIn"
             },
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 49,
             "title": "Products",
             "default": []
           }
@@ -1547,7 +1547,7 @@
               "$ref": "#/components/schemas/ProductLineIn"
             },
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 49,
             "minItems": 1,
             "title": "Items"
           }
@@ -1688,7 +1688,7 @@
               "$ref": "#/components/schemas/ProductLineIn"
             },
             "type": "array",
-            "maxItems": 50,
+            "maxItems": 49,
             "title": "Product Lines",
             "default": []
           }
@@ -1811,7 +1811,7 @@
                   "$ref": "#/components/schemas/ProductLineIn"
                 },
                 "type": "array",
-                "maxItems": 50
+                "maxItems": 49
               },
               {
                 "type": "null"
