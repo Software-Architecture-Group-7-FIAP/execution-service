@@ -13,8 +13,8 @@ Money = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
 Hours = Annotated[Decimal, Field(gt=0, max_digits=6, decimal_places=2)]
 Name = Annotated[str, Field(max_length=120)]
 Description = Annotated[str, Field(max_length=500)]
-# TransactWriteItems aceita 100 itens; cada linha reservada usa 2.
-MAX_LINES = 50
+# Mesmo limite de MAX_PARTS (application/quote.py): com mais pecas, a OS nao poderia ser finalizada.
+MAX_LINES = 49
 
 
 class OrmModel(BaseModel):

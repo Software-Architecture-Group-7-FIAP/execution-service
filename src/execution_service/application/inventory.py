@@ -1,4 +1,4 @@
-"""Reserva, liberacao e consulta de estoque por OS. Idempotente: a saga (5.5) pode repetir
+"""Reserva, liberacao e consulta de estoque por OS. Idempotente: a saga pode repetir
 comandos sem efeito duplicado."""
 
 from collections.abc import Sequence

@@ -38,7 +38,9 @@ def require_internal_token(
     request: Request, x_internal_token: Annotated[str | None, Header()] = None
 ) -> None:
     expected = _runtime(request).internal_token()
-    if x_internal_token is None or not secrets.compare_digest(x_internal_token, expected):
+    if x_internal_token is None or not secrets.compare_digest(
+        x_internal_token.encode(), expected.encode()
+    ):
         raise UnauthorizedError("Token interno inválido")
 
 
