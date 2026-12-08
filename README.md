@@ -193,7 +193,7 @@ Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-servi
 - Token interno por ambiente em SSM SecureString (`/auto-shop/execution-service/<ambiente>/internal-token`).
 - Policy na role do nó: DynamoDB só nas duas tabelas, leitura de `/auto-shop/execution-service/*` e do `jwt-secret` e `events-topic-arn` do os-service, consumo da própria fila e publicação no tópico.
 
-Aplicação manual (CloudShell): `terraform -chdir=infra/terraform init && terraform -chdir=infra/terraform apply`.
+Aplicação pela pipeline: o merge em `develop` que muda o Terraform roda o `plan`, espera aprovação no environment `infra` e aplica exatamente aquele plano.
 
 ## Observabilidade
 
