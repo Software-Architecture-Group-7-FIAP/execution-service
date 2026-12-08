@@ -55,8 +55,14 @@ class ExecutionRepository(Protocol):
         """Grava o evento no outbox na mesma transacao."""
         ...
 
-    def cancel(self, execution: Execution, released: Sequence[Reservation]) -> None:
-        """Cancela a execucao na fila e libera as reservas na mesma transacao."""
+    def cancel(
+        self,
+        execution: Execution,
+        expected: ExecutionStatus,
+        released: Sequence[Reservation],
+        event: Message | None = None,
+    ) -> None:
+        """Cancela a execucao e libera as reservas na mesma transacao."""
         ...
 
     def finish(

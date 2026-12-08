@@ -63,6 +63,18 @@ def test_execution_rejects_skipping_steps() -> None:
         queued.start_repair(NOW)
 
 
+def test_execution_fails_only_while_in_the_workshop() -> None:
+    queued = Execution.enqueue(10, Priority.NORMAL, NOW)
+    diagnosing = queued.start_diagnosis(NOW)
+    repairing = diagnosing.start_repair(NOW)
+
+    assert diagnosing.fail().is_cancelled
+    assert repairing.fail().is_cancelled
+    for outside in (queued, repairing.finish(NOW), repairing.fail()):
+        with pytest.raises(ValidationError):
+            outside.fail()
+
+
 def test_execution_rejects_invalid_order_id() -> None:
     with pytest.raises(ValidationError):
         Execution.enqueue(0, Priority.NORMAL, NOW)

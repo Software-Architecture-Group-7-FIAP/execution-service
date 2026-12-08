@@ -141,6 +141,21 @@ def test_outbox_publishes_admin_actions_in_order(
     assert runtime.outbox.pending() == []
 
 
+def test_outbox_publishes_the_failed_repair_with_its_reason(
+    client: TestClient, runtime: Runtime, broker: Broker, auth: dict[str, str]
+) -> None:
+    broker.send(_command("EnqueueExecution", priority="Normal"))
+    runtime.worker.poll(wait_seconds=0)
+    client.post("/executions/7/diagnosis", headers=auth)
+    client.post("/executions/7/fail", json={"reason": "bloco trincado"}, headers=auth)
+
+    runtime.relay.flush()
+
+    started, failed = broker.published()
+    assert (started["type"], failed["type"]) == ("ExecutionStarted", "ExecutionFailed")
+    assert (failed["saga_id"], failed["data"]) == ("saga-1", {"reason": "bloco trincado"})
+
+
 def test_execution_outside_saga_publishes_nothing(
     client: TestClient, runtime: Runtime, auth: dict[str, str], internal: dict[str, str]
 ) -> None:
