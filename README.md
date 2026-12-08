@@ -1,8 +1,40 @@
 # execution-service
 
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Software-Architecture-Group-7-FIAP_execution-service&metric=alert_status)](https://sonarcloud.io/summary/overall?id=Software-Architecture-Group-7-FIAP_execution-service) [![Cobertura](https://sonarcloud.io/api/project_badges/measure?project=Software-Architecture-Group-7-FIAP_execution-service&metric=coverage)](https://sonarcloud.io/summary/overall?id=Software-Architecture-Group-7-FIAP_execution-service)
+
 Microsserviço de **Execução e Produção** do sistema da oficina mecânica (Tech Challenge SOAT, Fase 4).
 
 Responsabilidades: catálogo de serviços e peças/insumos, controle de estoque (reserva, baixa, liberação, reposição), fila de execução da OS e acompanhamento de diagnóstico e reparo. Participa da saga orquestrada pelo os-service e avisa o início e o fim da execução.
+
+Visão geral do sistema: [arquitetura da Fase 4](https://github.com/Software-Architecture-Group-7-FIAP/.github/blob/main/docs/arquitetura.md).
+
+## Arquitetura
+
+Hexagonal: o domínio não conhece FastAPI, banco nem filas. Os casos de uso dependem de interfaces (`ports`), e os adaptadores as implementam.
+
+```mermaid
+flowchart LR
+    gw([API Gateway]) --> api
+    os([os-service]) -- "REST: cotação" --> api
+    subgraph svc[execution-service]
+        api[api<br/>rotas REST] --> app[application<br/>catálogo, estoque, execução, comandos]
+        msg[messaging<br/>consumidor SQS] --> app
+        app --> dom[domain<br/>catálogo, estoque, execução]
+        app --> ports{{ports}}
+        ports --> ddb[dynamo<br/>repositórios e outbox]
+    end
+    ddb --> tab[(DynamoDB)]
+    q[[fila auto-shop-execution]] --> msg
+    svc -- eventos --> sns{{SNS auto-shop-events}}
+```
+
+| Pasta (`src/execution_service`) | Conteúdo |
+|---|---|
+| `domain` | Entidades imutáveis, regras e transições de status |
+| `application` | Casos de uso, mensagens da saga e interfaces (`ports.py`) |
+| `adapters` | Implementações: DynamoDB, filas, JWT |
+| `api` | Rotas, validação de entrada e tradução dos erros |
+| `runtime.py`, `server.py`, `telemetry.py` | Montagem das dependências, partida do container e New Relic |
 
 ## Stack
 
@@ -36,10 +68,17 @@ uv run uvicorn execution_service.main:app --reload   # API em http://localhost:8
 | `uv run poe test` | pytest com cobertura (falha abaixo de 80%) |
 | `uv run poe manifests` | Valida a renderização dos overlays Kustomize |
 | `uv run poe security` | Bandit e pip-audit |
+| `uv run poe openapi` | Atualiza `docs/openapi.json` |
 | `uv run poe check` | lint + formatação + segurança + testes + manifests |
 | `uv run poe cluster-local` | Cria o cluster k3d `auto-shop` (uma vez por máquina) |
 | `uv run poe deploy-local` | Builda a imagem, importa no k3d e aplica `k8s/overlays/local` |
 | `uv run poe undeploy-local` | Remove os recursos do serviço do cluster local |
+
+## Testes e cobertura
+
+`uv run poe test` roda tudo e falha abaixo de 80% de cobertura. A CI repete o teste em todo PR e envia o resultado ao Sonar: [relatório de cobertura](https://sonarcloud.io/component_measures?id=Software-Architecture-Group-7-FIAP_execution-service&metric=coverage).
+
+Organização: `tests/unit` (domínio e estoque), `tests/api` (rotas) e `tests/messaging` (comandos da saga).
 
 ## Imagem Docker
 
@@ -119,6 +158,11 @@ O os-service é o orquestrador (ADR no README dele). Este serviço consome coman
 
 ## Endpoints
 
+Swagger:
+
+- [Sempre disponível](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/Software-Architecture-Group-7-FIAP/execution-service/main/docs/openapi.json), só para leitura. Usa o `docs/openapi.json`, e um teste garante que ele acompanha o código.
+- [hml](https://api.oficina-workshop.com.br/hml/execution-service/docs) e [prod](https://api.oficina-workshop.com.br/prod/execution-service/docs), com a plataforma ligada.
+
 Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-service (HS256, `iss=os-service`, `aud=gateway`). Interno: header `X-Internal-Token`.
 
 | Método | Caminho | Auth | Descrição |
@@ -153,8 +197,8 @@ Aplicação manual (CloudShell): `terraform -chdir=infra/terraform init && terra
 
 New Relic em hml e prod (`newrelic.ini`); no k3d o agente não sobe. `python -m execution_service.server` lê a license key no SSM e inicia o uvicorn com o agente. Sem a chave, o serviço sobe normalmente.
 
-- **Trace pela mensageria**: cada mensagem leva os cabeçalhos W3C no campo `trace`, gravados junto com o outbox. O consumidor abre uma transação no mesmo trace. Uma saga tem vários traces, um por ação humana; `saga_id` e `service_order_id` juntam todos.
-- **Logs JSON** no stdout e no New Relic, com `trace.id` e, durante o consumo de mensagens, `saga_id`.
+- **Trace pela mensageria**: cada mensagem leva os cabeçalhos W3C no campo `trace`, gravados junto com o outbox. O consumidor abre uma transação no mesmo trace. Uma saga tem vários traces, um por ação humana; `saga_id` e `service_order_id` juntam todos. Todos os traces são guardados, sem amostragem.
+- **Logs JSON** no stdout e no New Relic, com `trace.id` e, durante o consumo de mensagens, `saga_id` (no New Relic, `context.saga_id`).
 - **Privacidade**: URL, texto das exceções e corpo das requisições não são enviados.
 
 ## CI/CD
@@ -163,7 +207,7 @@ Workflow reutilizável `python-service-ci.yml` (repo `.github`):
 
 | Evento | Jobs |
 |---|---|
-| Pull request | lint, testes (gate 80%), render dos manifests, `docker build`, Sonar |
+| Pull request | lint, Bandit e pip-audit, testes (gate 80%), render dos manifests, `docker build`, Sonar |
 | Push em `develop` | os mesmos + push da imagem `ghcr.io/software-architecture-group-7-fiap/execution-service:sha-<commit>` + deploy no environment `hml` |
 | Push em `main` | os mesmos + Sonar da `main` + deploy no environment `prod` |
 
