@@ -161,7 +161,7 @@ O os-service é o orquestrador (ADR no README dele). Este serviço consome coman
 Swagger:
 
 - [Sempre disponível](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/Software-Architecture-Group-7-FIAP/execution-service/main/docs/openapi.json), só para leitura. Usa o `docs/openapi.json`, e um teste garante que ele acompanha o código.
-- [hml](https://75upbp6sjc.execute-api.us-east-1.amazonaws.com/hml/execution-service/docs) e [prod](https://75upbp6sjc.execute-api.us-east-1.amazonaws.com/prod/execution-service/docs), com a plataforma ligada.
+- [hml](https://api.oficina-workshop.com.br/hml/execution-service/docs) e [prod](https://api.oficina-workshop.com.br/prod/execution-service/docs), com a plataforma ligada.
 
 Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-service (HS256, `iss=os-service`, `aud=gateway`). Interno: header `X-Internal-Token`.
 
