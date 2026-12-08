@@ -131,6 +131,27 @@ def test_started_execution_rejects_cancel_and_keeps_stock(
     assert _stock(client, auth, oil) == (6, 4)
 
 
+def test_failed_repair_releases_stock_and_accepts_a_new_saga(
+    client: TestClient, runtime: Runtime, auth: dict[str, str]
+) -> None:
+    oil = create_product(client, auth, "oil", quantity=10)
+    runtime.commands.handle(_reserve(oil, 4))
+    runtime.commands.handle(_command("EnqueueExecution", priority="Alta"))
+    client.post("/executions/7/diagnosis", headers=auth)
+    client.post("/executions/7/repair", headers=auth)
+
+    failed = client.post("/executions/7/fail", json={"reason": "bloco trincado"}, headers=auth)
+
+    assert failed.status_code == 200, failed.text
+    assert failed.json()["status"] == "Cancelada"
+    assert _stock(client, auth, oil) == (10, 0)
+    assert client.get("/executions/queue", headers=auth).json() == []
+    late_cancel = runtime.commands.handle(_command("CancelExecution"))
+    assert late_cancel is not None and late_cancel.type == "ExecutionCancelled"
+    runtime.commands.handle(_command("EnqueueExecution", saga_id="saga-2", priority="Alta"))
+    assert client.get("/executions/7", headers=auth).json()["status"] == "Na fila"
+
+
 def test_other_saga_execution_is_a_conflict(runtime: Runtime) -> None:
     runtime.commands.handle(_command("EnqueueExecution", priority="Alta"))
 

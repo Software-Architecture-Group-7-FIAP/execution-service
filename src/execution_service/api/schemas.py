@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from execution_service.domain.catalog import ProductLine
 from execution_service.domain.enums import ExecutionStatus, Priority, ReservationStatus
@@ -134,6 +134,10 @@ class ReservationResultOut(BaseModel):
 class EnqueueIn(BaseModel):
     service_order_id: Annotated[int, Field(gt=0)]
     priority: Priority = Priority.NORMAL
+
+
+class FailIn(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
 class ExecutionOut(OrmModel):

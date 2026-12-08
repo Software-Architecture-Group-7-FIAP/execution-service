@@ -73,3 +73,9 @@ class Execution:
         if self.status != S.QUEUED:
             raise ValidationError(f"Execução em '{self.status.value}' não pode ser cancelada")
         return replace(self, status=S.CANCELLED)
+
+    def fail(self) -> "Execution":
+        """A oficina comecou e nao consegue concluir."""
+        if self.status not in {S.IN_DIAGNOSIS, S.IN_REPAIR}:
+            raise ValidationError(f"Execução em '{self.status.value}' não está na oficina")
+        return replace(self, status=S.CANCELLED)

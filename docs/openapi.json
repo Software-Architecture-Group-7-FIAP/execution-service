@@ -712,6 +712,64 @@
         }
       }
     },
+    "/executions/{service_order_id}/fail": {
+      "post": {
+        "tags": [
+          "executions"
+        ],
+        "summary": "Fail",
+        "description": "Reparo impossivel: devolve as pecas ao estoque e a saga reembolsa o cliente.",
+        "operationId": "fail_executions__service_order_id__fail_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "service_order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Service Order Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FailIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/executions/{service_order_id}/finish": {
       "post": {
         "tags": [
@@ -1158,6 +1216,21 @@
           "Cancelada"
         ],
         "title": "ExecutionStatus"
+      },
+      "FailIn": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "FailIn"
       },
       "HTTPValidationError": {
         "properties": {

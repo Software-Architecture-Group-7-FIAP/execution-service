@@ -71,3 +71,16 @@ def test_invalid_transition_and_unknown_execution(
     assert client.post("/executions/6/finish", headers=auth).status_code == 422
     assert client.post("/executions/99/diagnosis", headers=auth).status_code == 404
     assert client.get("/executions/99", headers=auth).status_code == 404
+
+
+def test_fail_needs_a_reason_and_a_started_execution(
+    client: TestClient, auth: dict[str, str], internal: dict[str, str]
+) -> None:
+    _enqueue(client, internal, 8, "Normal")
+    reason = {"reason": "bloco trincado"}
+
+    assert client.post("/executions/8/fail", json=reason, headers=auth).status_code == 422
+    client.post("/executions/8/diagnosis", headers=auth)
+    assert client.post("/executions/8/fail", json={"reason": "  "}, headers=auth).status_code == 422
+    assert client.post("/executions/8/fail", json=reason).status_code == 401
+    assert client.post("/executions/8/fail", json=reason, headers=auth).status_code == 200

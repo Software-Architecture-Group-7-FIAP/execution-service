@@ -49,7 +49,7 @@ class ExecutionService:
         self._require_same_saga(current, saga_id)
         if current.status != ExecutionStatus.QUEUED:
             return False
-        self._executions.cancel(current.cancel(), released=active)
+        self._executions.cancel(current.cancel(), expected=current.status, released=active)
         return True
 
     @staticmethod
@@ -60,12 +60,12 @@ class ExecutionService:
     def _active(self, service_order_id: int) -> list[Reservation]:
         return [r for r in self._inventory.reservations(service_order_id) if r.is_active]
 
-    def _event(self, kind: str, execution: Execution) -> Message | None:
+    def _event(self, kind: str, execution: Execution, **data: str) -> Message | None:
         """Execucao criada fora da saga (API interna) nao gera evento."""
         if execution.saga_id is None:
             return None
         order_id = execution.service_order_id
-        return Message.event(kind, self._clock(), execution.saga_id, order_id)
+        return Message.event(kind, self._clock(), execution.saga_id, order_id, **data)
 
     def get(self, service_order_id: int) -> Execution:
         execution = self._executions.get(service_order_id)
@@ -89,6 +89,19 @@ class ExecutionService:
         updated = current.start_repair(self._clock())
         self._executions.save(updated, expected=current.status)
         return updated
+
+    def fail(self, service_order_id: int, reason: str) -> Execution:
+        """Reparo impossivel: libera as pecas e avisa a saga, que reembolsa o cliente."""
+        current = self.get(service_order_id)
+        failed = current.fail()
+        self._executions.cancel(
+            failed,
+            expected=current.status,
+            released=self._active(service_order_id),
+            event=self._event("ExecutionFailed", failed, reason=reason),
+        )
+        self._notify()
+        return failed
 
     def finish(self, service_order_id: int) -> Execution:
         current = self.get(service_order_id)

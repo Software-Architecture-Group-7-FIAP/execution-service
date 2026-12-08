@@ -103,8 +103,14 @@ class DynamoExecutionRepository:
     ) -> None:
         self._write(execution, expected, [], event)
 
-    def cancel(self, execution: Execution, released: Sequence[Reservation]) -> None:
-        self._write(execution, ExecutionStatus.QUEUED, release_operations(released), None)
+    def cancel(
+        self,
+        execution: Execution,
+        expected: ExecutionStatus,
+        released: Sequence[Reservation],
+        event: Message | None = None,
+    ) -> None:
+        self._write(execution, expected, release_operations(released), event)
 
     def finish(
         self,

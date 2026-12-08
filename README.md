@@ -150,6 +150,7 @@ O os-service é o orquestrador (ADR no README dele). Este serviço consome coman
 |---|---|
 | `ExecutionStarted` | A execução sai de `Na fila` |
 | `ExecutionFinished` | Execução finalizada |
+| `ExecutionFailed` | A oficina não consegue concluir: as peças voltam ao estoque na mesma transação e a saga reembolsa o cliente |
 | `StockReplenished` | Reposição de estoque (a saga tenta de novo as OS em "Aguardando compra") |
 
 - Ordem por OS (FIFO, grupo = id da OS). Comandos são idempotentes; falha repete 5 vezes e vai para a DLQ.
@@ -177,6 +178,7 @@ Admin: `Authorization: Bearer <JWT>` emitido pelo `POST /auth/login` do os-servi
 | GET | `/executions/queue` | admin | Fila de execução |
 | GET | `/executions/{os}` | admin | Execução da OS |
 | POST | `/executions/{os}/diagnosis`, `/repair`, `/finish` | admin | Avança a execução (finish dá baixa no estoque) |
+| POST | `/executions/{os}/fail` | admin | Reparo impossível, com motivo: libera as peças e dispara a compensação |
 | POST | `/internal/quote` | interno | Cota serviços + peças com preço do catálogo |
 | POST | `/internal/reservations` | interno | Reserva estoque da OS (`RESERVED` ou `SHORTAGE`) |
 | GET, DELETE | `/internal/reservations/{os}` | interno | Consulta e libera (compensação) as reservas |
