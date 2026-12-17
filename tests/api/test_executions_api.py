@@ -84,3 +84,24 @@ def test_fail_needs_a_reason_and_a_started_execution(
     assert client.post("/executions/8/fail", json={"reason": "  "}, headers=auth).status_code == 422
     assert client.post("/executions/8/fail", json=reason).status_code == 401
     assert client.post("/executions/8/fail", json=reason, headers=auth).status_code == 200
+
+
+def test_reserve_after_finish_is_conflict_and_keeps_stock(
+    client: TestClient, auth: dict[str, str], internal: dict[str, str]
+) -> None:
+    oil = create_product(client, auth, "oil", quantity=10)
+    items = [{"product_id": oil["id"], "quantity": 4}]
+    client.post(
+        "/internal/reservations", json={"service_order_id": 5, "items": items}, headers=internal
+    )
+    _enqueue(client, internal, 5, "Alta")
+    for step in ("diagnosis", "repair", "finish"):
+        client.post(f"/executions/5/{step}", headers=auth)
+
+    again = client.post(
+        "/internal/reservations", json={"service_order_id": 5, "items": items}, headers=internal
+    )
+
+    assert again.status_code == 409
+    product = client.get(f"/products/{oil['id']}", headers=auth).json()
+    assert (product["available_quantity"], product["reserved_quantity"]) == (6, 0)

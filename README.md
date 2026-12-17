@@ -132,7 +132,9 @@ Uma tabela por ambiente (`auto-shop-execution-<ambiente>`), chaves `PK`/`SK` e u
 
 Por que DynamoDB: acesso sempre por chave (produto, OS) ou listas pequenas, sem joins; transações condicionais garantem a reserva atômica de estoque; custo zero parado (on-demand) e nenhum servidor para administrar.
 
-Estoque: o produto guarda `available_quantity` e `reserved_quantity`. Reserva, liberação e baixa são um único `TransactWriteItems` condicional (tudo ou nada; nunca fica negativo). Reservar de novo a mesma OS devolve a reserva existente. Faltando estoque, a resposta é `SHORTAGE` e nada é reservado (a saga leva a OS para "Aguardando compra").
+Estoque: o produto guarda `available_quantity` e `reserved_quantity`. Reserva, liberação e baixa são um único `TransactWriteItems` condicional (tudo ou nada; nunca fica negativo). Reservar de novo a mesma OS devolve a reserva existente. Reserva liberada pode ser refeita; depois da baixa, reservar de novo responde 409 e o estoque não muda. Faltando estoque, a resposta é `SHORTAGE` e nada é reservado (a saga leva a OS para "Aguardando compra").
+
+Cotação: serviço repetido na mesma cotação responde 422, para não cobrar a mão de obra duas vezes.
 
 Execução: `Na fila -> Em diagnóstico -> Em reparo -> Finalizada`, com controle otimista de concorrência. Finalizar dá baixa nas peças reservadas da OS na mesma transação. A fila ordena por prioridade (`Urgente`, `Alta`, `Normal`, `Baixa`) e depois por ordem de chegada.
 

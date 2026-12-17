@@ -180,3 +180,16 @@ def test_product_with_active_reservation_cannot_be_deleted(
     _reserve(client, internal, 3, [{"product_id": oil["id"], "quantity": 1}])
 
     assert client.delete(f"/products/{oil['id']}", headers=auth).status_code == 409
+
+
+def test_quote_rejects_repeated_service(
+    client: TestClient, auth: dict[str, str], internal: dict[str, str]
+) -> None:
+    oil = create_product(client, auth, "oil")
+    service = create_service(client, auth, [{"product_id": oil["id"], "quantity": 1}])
+
+    response = client.post(
+        "/internal/quote", json={"service_ids": [service["id"], service["id"]]}, headers=internal
+    )
+
+    assert response.status_code == 422

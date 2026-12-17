@@ -36,7 +36,10 @@ class InventoryService:
         requirements = aggregate(items)
         if not requirements:
             raise ValidationError("Informe ao menos um item para reservar")
-        active = self._active(service_order_id)
+        current = self.reservations(service_order_id)
+        if any(r.status == ReservationStatus.CONSUMED for r in current):
+            raise ConflictError("Peças desta OS já foram baixadas")
+        active = tuple(r for r in current if r.is_active)
         if active:
             return self._existing(active, requirements)
 
