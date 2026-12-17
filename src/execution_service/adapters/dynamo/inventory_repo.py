@@ -24,6 +24,7 @@ from execution_service.domain.inventory import Reservation
 
 Operation = dict[str, Any]
 ACTIVE = ReservationStatus.ACTIVE.value
+RELEASED = ReservationStatus.RELEASED.value
 
 
 def _from_item(item: Item) -> Reservation:
@@ -118,10 +119,11 @@ class DynamoInventoryRepository:
                             "quantity": line.quantity,
                             "status": ACTIVE,
                         },
-                        # Reserva liberada pode ser refeita (ex.: OS volta de "Aguardando compra").
-                        "ConditionExpression": "attribute_not_exists(PK) OR #s <> :active",
+                        # So reserva liberada pode ser refeita (ex.: OS volta de "Aguardando
+                        # compra"). Ativa e baixada (CONSUMED) cancelam a transacao.
+                        "ConditionExpression": "attribute_not_exists(PK) OR #s = :released",
                         "ExpressionAttributeNames": {"#s": "status"},
-                        "ExpressionAttributeValues": {":active": ACTIVE},
+                        "ExpressionAttributeValues": {":released": RELEASED},
                     }
                 },
             )

@@ -48,6 +48,8 @@ class QuoteService:
         return service
 
     def quote(self, service_ids: Sequence[str], extra_products: Sequence[ProductLine]) -> Quote:
+        if len(set(service_ids)) != len(service_ids):
+            raise ValidationError("Serviço repetido no orçamento")  # cobraria a mao de obra 2 vezes
         services = [self._service(service_id) for service_id in service_ids]
         parts = aggregate(
             [*(line for service in services for line in service.product_lines), *extra_products]
